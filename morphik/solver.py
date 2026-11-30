@@ -53,9 +53,10 @@ def pose_errors(
 
 
 @torch.inference_mode()
-def select_best(
+def candidate_pose_errors(
     robots: RobotBatch, candidates: Tensor, target_position: Tensor, target_orientation: Tensor
-) -> Tensor:
+) -> tuple[Tensor, Tensor]:
+    """Return [batch, samples] position and rotation errors for a candidate set."""
     count = candidates.shape[1]
     rows = torch.arange(len(robots), device=candidates.device)
     pos, ori = pose_errors(
@@ -64,8 +65,20 @@ def select_best(
         target_position.repeat_interleave(count, dim=0),
         target_orientation.repeat_interleave(count, dim=0),
     )
-    best = (pos + ORIENTATION_WEIGHT * ori).reshape(len(robots), count).argmin(dim=1)
-    return candidates[rows, best]
+    return pos.reshape(len(robots), count), ori.reshape(len(robots), count)
+
+
+def best_candidate_indices(position_errors: Tensor, orientation_errors: Tensor) -> Tensor:
+    return (position_errors + ORIENTATION_WEIGHT * orientation_errors).argmin(dim=-1)
+
+
+@torch.inference_mode()
+def select_best(
+    robots: RobotBatch, candidates: Tensor, target_position: Tensor, target_orientation: Tensor
+) -> Tensor:
+    pos, ori = candidate_pose_errors(robots, candidates, target_position, target_orientation)
+    rows = torch.arange(len(robots), device=candidates.device)
+    return candidates[rows, best_candidate_indices(pos, ori)]
 
 
 @torch.inference_mode()

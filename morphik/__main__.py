@@ -3,10 +3,12 @@
 import argparse
 import json
 from dataclasses import asdict
+from math import isfinite
 from pathlib import Path
 
 import torch
 
+from .benchmark import TIMING_SAMPLES, benchmark, write_benchmark
 from .data import generate_robot_bank, load_robot_bank, save_robot_bank
 from .evaluation import evaluate
 from .model import ModelConfig
@@ -35,6 +37,13 @@ def _nonnegative(value: str) -> int:
     number = int(value)
     if number < 0:
         raise argparse.ArgumentTypeError("Expected a nonnegative integer")
+    return number
+
+
+def _positive_float(value: str) -> float:
+    number = float(value)
+    if not isfinite(number) or number <= 0:
+        raise argparse.ArgumentTypeError("Expected a finite positive number")
     return number
 
 
@@ -69,6 +78,20 @@ def _evaluate(args: argparse.Namespace) -> None:
         check_collisions=args.check_collisions,
     )
     print(json.dumps(results, indent=2))
+
+
+def _benchmark(args: argparse.Namespace) -> None:
+    device = _device(args.device)
+    result = benchmark(
+        load_model(args.checkpoint, device), load_robot_bank(args.bank, "holdout", device),
+        graphik_urdfs=args.graphik_urdfs, synthetic_reach_m=args.synthetic_reach_m,
+        poses_per_robot=args.poses_per_robot, real_poses=args.real_poses, batch_size=args.batch_size,
+        samples=args.samples, flow_steps=args.flow_steps, timing_samples=tuple(dict.fromkeys(args.timing_samples)),
+        timing_repeats=args.timing_repeats, seed=args.seed,
+    )
+    result["settings"].update(checkpoint=str(args.checkpoint), bank=str(args.bank))
+    write_benchmark(args.output, result)
+    print(f"Saved accuracy and generation time to {args.output / 'report.md'}")
 
 
 def _solve(args: argparse.Namespace) -> None:
@@ -142,6 +165,18 @@ def main() -> None:
     test.add_argument("--batch-size", type=_positive, default=64)
     test.set_defaults(run=_evaluate)
 
+    bench = commands.add_parser("benchmark", help="Report GraphIK-style accuracy and timing on synthetic and real robots")
+    bench.add_argument("--bank", type=Path, default=DEFAULT_BANK)
+    bench.add_argument("--output", type=Path, default=Path("artifacts/benchmark"), help="Directory for the benchmark report")
+    bench.add_argument("--graphik-urdfs", type=Path, help="Override the installed GraphIK robot URDF directory")
+    bench.add_argument("--synthetic-reach-m", type=_positive_float, default=1.0, help="Reference chain length in meters")
+    bench.add_argument("--poses-per-robot", type=_positive, default=8, help="Accuracy targets per synthetic robot")
+    bench.add_argument("--real-poses", type=_positive, default=500, help="Accuracy targets per real robot")
+    bench.add_argument("--batch-size", type=_positive, default=64, help="Accuracy batch size")
+    bench.add_argument("--timing-samples", type=_positive, nargs="+", default=TIMING_SAMPLES)
+    bench.add_argument("--timing-repeats", type=_positive, default=16)
+    bench.set_defaults(run=_benchmark)
+
     solve = commands.add_parser("solve", help="Solve IK for one target on a URDF robot")
     solve.add_argument("--urdf", type=Path, required=True)
     solve.add_argument("--base", help="Base link (default is the root of the tip's chain)")
@@ -153,13 +188,13 @@ def main() -> None:
 
     for command in (fit, test):
         command.add_argument("--no-collision-filter", action="store_false", dest="check_collisions")
-    for command in (test, solve):
+    for command in (test, solve, bench):
         command.add_argument("--checkpoint", type=Path, default=DEFAULT_CHECKPOINT)
-        command.add_argument("--samples", type=_positive, default=16)
+        command.add_argument("--samples", type=_positive, default=32 if command is bench else 16)
         command.add_argument("--flow-steps", type=_positive, default=10)
-    for command in (fit, test, solve):
+    for command in (fit, test, solve, bench):
         command.add_argument("--device", default="auto", help="auto, cpu, cuda, or a specific CUDA device")
-    for command in (generate, fit, test, solve):
+    for command in (generate, fit, test, solve, bench):
         command.add_argument("--seed", type=int, default=0)
 
     args = parser.parse_args()

@@ -2,7 +2,7 @@
 
 This checklist follows Section III and Figures 3–4 of Clasmeier et al., *MorphIK: Morphology-Conditioned Neural Inverse Kinematics for Unknown Robots*. I found no public author implementation in searches of arXiv, GitHub, and the authors' lab publications. The code in this workspace is an independent PyTorch implementation. [Paper](https://arxiv.org/abs/2609.29908) · [Lab publications](https://wtmbib.informatik.uni-hamburg.de/Basilic/)
 
-The implementation checks passed on Python 3.11 and PyTorch 2.8. The full-training comparison with Table II is still open.
+The implementation checks passed on Python 3.11 and PyTorch 2.8. The synthetic holdout comparison below uses the checkpoint trained for 1,000,000 steps.
 
 ## 1. Review the training data
 
@@ -47,7 +47,18 @@ python -m morphik evaluate --bank artifacts/check/robots.pt \
 - [x] Review the reconstruction choices where the paper leaves details open. The generator samples inter-joint link directions in the next axis's normal plane, scales the last two wrist segments by 0.2, and chooses normalized, tapered capsule radii capped near short links. It ignores adjacent capsules and collapses zero-length segments for collision checks. Training resamples rejected robot/configuration draws, so the accepted distribution favors robots with more collision-free joint space.
 - [x] Review the network and training choices. This implementation uses eight attention heads, a 4× Transformer FFN, sinusoidal time features, standard Gaussian noise in radians, AdamW, and EMA decay 0.999. DLS uses 0.02 damping, a 0.25 orientation weight, and a 0.5 rad maximum joint increment per step. The URDF importer approximates capsule radii from canonical link lengths.
 - [x] Verify the paper-scale setup. `python -m morphik generate` uses 400,000 geometries. `python -m morphik train --device cuda --amp` defaults to 1,000,000 steps at batch size 2,048. The learning rate stays at 5.4e-4 for 350,000 steps and anneals to 8e-6. The full bank was generated, a single full-size update on an RTX 5090 succeeded with finite losses, and its checkpoint evaluated all 16 CUDA smoke targets. [Section III-E](https://arxiv.org/html/2609.29908v1#S3.SS5)
-- [ ] Compare a full-size trained checkpoint to Table II on held-out robots. The paper reports mean raw errors of 3.671% of reach and 2.84° across synthetic holdouts, and 0.136% and 0.07° after three DLS steps. The short run above checks execution. The paper's separate real-robot results use 44 chains, including Shadow Hand wrist variants. [Table II](https://arxiv.org/html/2609.29908v1#S5.T2)
+- [x] Compare the trained checkpoint to the synthetic holdout rows of Table II. The run scored 6,400 targets across 800 held-out robots using EMA weights, 10 flow steps, and best-of-16 selection. The paper used its own synthetic generator and DLS setup. [Table II](https://arxiv.org/html/2609.29908v1#S5.T2)
+
+## Synthetic holdout comparison in millimeters
+
+The synthetic chains are scale-free. This table assigns a 1 m reference chain length to both runs, so each percentage point of reach corresponds to 10 mm. Each cell gives this run / paper. The generative-graphik-style benchmark uses 32 candidates and reports on five real URDF arms as well. [Benchmark command](README.md#benchmark-synthetic-and-real-robot-arms)
+
+| Refinement | Mean position (mm) | Mean rotation (°) | P99 position (mm) | P99 rotation (°) |
+| --- | ---: | ---: | ---: | ---: |
+| Raw | 20.66 / 36.71 | 3.26 / 2.84 | 74.26 / 93.58 | 11.32 / 7.58 |
+| 1 DLS step | 5.45 / 6.37 | 1.04 / 0.43 | 68.26 / 38.24 | 13.71 / 3.80 |
+| 3 DLS steps | 3.37 / 1.36 | 0.78 / 0.07 | 70.70 / 15.57 | 16.79 / 1.31 |
+| 5 DLS steps | 3.30 / 0.79 | 0.76 / 0.05 | 68.09 / 11.00 | 16.89 / 1.02 |
 
 ## Review findings
 

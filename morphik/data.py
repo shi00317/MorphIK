@@ -182,7 +182,7 @@ class IKBatch:
     position: Tensor
     orientation: Tensor
 
-    def __getitem__(self, index: Tensor) -> "IKBatch":
+    def __getitem__(self, index: Tensor | slice) -> "IKBatch":
         return IKBatch(self.robots[index], self.joints[index], self.position[index], self.orientation[index])
 
 
